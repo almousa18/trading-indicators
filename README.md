@@ -13,6 +13,7 @@
 | docs/UPSTREAM_AUDIT.md | مراجعة المصادر ونقاط القوة والمخاطر |
 | docs/ALMOUSA_INTEGRATION_SPEC.md | مواصفات دمج المكوّنات في ALMOUSA |
 | docs/VALIDATION_CHECKLIST.md | قائمة اختبارات إعادة الرسم والاعتمادية |
+| docs/ALMOUSA_v1_2_CODE_AUDIT.md | تدقيق النسخة السابقة وقرارات تعديل MTF |
 
 ## أهم المراجع المضافة
 

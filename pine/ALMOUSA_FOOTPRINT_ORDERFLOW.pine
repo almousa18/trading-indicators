@@ -1,0 +1,108 @@
+//@version=6
+indicator("ALMOUSA Footprint Order Flow Module", shorttitle="ALMOUSA Footprint", overlay=true, max_labels_count=100)
+
+// Requires TradingView Premium or Ultimate and a symbol/feed with footprint data.
+// This module makes ONE request.footprint() call, as required by Pine Script.
+// Signals are analytical candidates, not standalone trade entries.
+
+string G_FP = "01. Footprint data"
+int ticksPerRow = input.int(10, "Ticks per price row", minval=1, group=G_FP)
+float vaPercent = input.float(70.0, "Value Area %", minval=1, maxval=100, step=1, group=G_FP)
+float imbalancePercent = input.float(300.0, "Adjacent-row imbalance %", minval=1, step=25, group=G_FP)
+
+string G_IMB = "02. Order-flow conditions"
+int minStackRows = input.int(3, "Minimum stacked imbalance rows", minval=2, maxval=10, group=G_IMB)
+float absorptionDeltaPct = input.float(20.0, "Absorption delta threshold %", minval=1, maxval=100, step=1, group=G_IMB)
+float maxAbsorptionBodyPct = input.float(35.0, "Maximum candle body / range %", minval=1, maxval=100, step=1, group=G_IMB)
+bool showPoc = input.bool(true, "Show POC", group=G_IMB)
+bool showValueArea = input.bool(true, "Show VAH / VAL", group=G_IMB)
+bool showImbalanceMarks = input.bool(true, "Show stacked imbalance marks", group=G_IMB)
+bool showAbsorptionMarks = input.bool(true, "Show absorption candidates", group=G_IMB)
+
+// Only one footprint request is allowed in a script.
+footprint fp = request.footprint(ticksPerRow, vaPercent, imbalancePercent)
+
+float totalVol = na
+float buyVol = na
+float sellVol = na
+float deltaVol = na
+float deltaPct = na
+float pocPrice = na
+float vahPrice = na
+float valPrice = na
+int maxBuyStack = 0
+int maxSellStack = 0
+
+if not na(fp)
+    totalVol := fp.total_volume()
+    buyVol := fp.buy_volume()
+    sellVol := fp.sell_volume()
+    deltaVol := fp.delta()
+    deltaPct := totalVol > 0 ? 100.0 * deltaVol / totalVol : na
+
+    volume_row pocRow = fp.poc()
+    volume_row vahRow = fp.vah()
+    volume_row valRow = fp.val()
+    pocPrice := math.avg(pocRow.up_price(), pocRow.down_price())
+    vahPrice := vahRow.up_price()
+    valPrice := valRow.down_price()
+
+    array<volume_row> rows = fp.rows()
+    int buyRun = 0
+    int sellRun = 0
+    for row in rows
+        if row.has_buy_imbalance()
+            buyRun += 1
+        else
+            buyRun := 0
+        if row.has_sell_imbalance()
+            sellRun += 1
+        else
+            sellRun := 0
+        maxBuyStack := math.max(maxBuyStack, buyRun)
+        maxSellStack := math.max(maxSellStack, sellRun)
+
+float candleRange = math.max(high - low, syminfo.mintick)
+float bodyPct = 100.0 * math.abs(close - open) / candleRange
+float closeLocation = (close - low) / candleRange
+
+// Negative delta with a strong close near the high can indicate that aggressive
+// sellers failed to push price lower (possible buyer absorption).
+// Positive delta with a weak close near the low can indicate possible seller
+// absorption. These are contextual clues, not proof of passive limit orders.
+bool bullishAbsorptionCandidate = barstate.isconfirmed and not na(deltaPct) and deltaPct <= -absorptionDeltaPct and closeLocation >= 0.65 and bodyPct <= maxAbsorptionBodyPct
+bool bearishAbsorptionCandidate = barstate.isconfirmed and not na(deltaPct) and deltaPct >= absorptionDeltaPct and closeLocation <= 0.35 and bodyPct <= maxAbsorptionBodyPct
+bool stackedBuy = barstate.isconfirmed and maxBuyStack >= minStackRows
+bool stackedSell = barstate.isconfirmed and maxSellStack >= minStackRows
+
+plot(showPoc ? pocPrice : na, "Footprint POC", color=color.new(color.yellow, 0), linewidth=2, style=plot.style_linebr)
+plot(showValueArea ? vahPrice : na, "Footprint VAH", color=color.new(color.aqua, 15), linewidth=1, style=plot.style_linebr)
+plot(showValueArea ? valPrice : na, "Footprint VAL", color=color.new(color.aqua, 15), linewidth=1, style=plot.style_linebr)
+plot(deltaVol, "Footprint Delta", display=display.data_window)
+plot(deltaPct, "Footprint Delta %", display=display.data_window)
+plot(buyVol, "Footprint Buy Volume", display=display.data_window)
+plot(sellVol, "Footprint Sell Volume", display=display.data_window)
+plot(totalVol, "Footprint Total Volume", display=display.data_window)
+
+plotshape(showImbalanceMarks and stackedBuy, title="Stacked Buy Imbalance", style=shape.triangleup, location=location.belowbar, color=color.lime, size=size.tiny, text="SBI")
+plotshape(showImbalanceMarks and stackedSell, title="Stacked Sell Imbalance", style=shape.triangledown, location=location.abovebar, color=color.red, size=size.tiny, text="SSI")
+plotshape(showAbsorptionMarks and bullishAbsorptionCandidate, title="Possible Bullish Absorption", style=shape.circle, location=location.belowbar, color=color.aqua, size=size.tiny, text="ABS+")
+plotshape(showAbsorptionMarks and bearishAbsorptionCandidate, title="Possible Bearish Absorption", style=shape.circle, location=location.abovebar, color=color.orange, size=size.tiny, text="ABS-")
+
+alertcondition(stackedBuy, "ALMOUSA Stacked Buy Imbalance", "ALMOUSA: stacked buy imbalance confirmed on {{ticker}} {{interval}}")
+alertcondition(stackedSell, "ALMOUSA Stacked Sell Imbalance", "ALMOUSA: stacked sell imbalance confirmed on {{ticker}} {{interval}}")
+alertcondition(bullishAbsorptionCandidate, "ALMOUSA Possible Bullish Absorption", "ALMOUSA: possible sell-pressure absorption; confirm at structure/liquidity")
+alertcondition(bearishAbsorptionCandidate, "ALMOUSA Possible Bearish Absorption", "ALMOUSA: possible buy-pressure absorption; confirm at structure/liquidity")
+
+var table dash = table.new(position.top_right, 2, 5, border_width=1)
+if barstate.islast
+    table.cell(dash, 0, 0, "ORDER FLOW", text_color=color.white, bgcolor=color.new(color.navy, 5))
+    table.cell(dash, 1, 0, na(fp) ? "NO DATA" : "LIVE DATA", text_color=color.white, bgcolor=na(fp) ? color.new(color.gray, 20) : color.new(color.green, 40))
+    table.cell(dash, 0, 1, "Buy / Sell", text_color=color.white)
+    table.cell(dash, 1, 1, na(buyVol) ? "—" : str.tostring(buyVol, format.volume) + " / " + str.tostring(sellVol, format.volume), text_color=color.white)
+    table.cell(dash, 0, 2, "Delta", text_color=color.white)
+    table.cell(dash, 1, 2, na(deltaVol) ? "—" : str.tostring(deltaVol, format.volume) + " (" + str.tostring(deltaPct, "#.0") + "%)", text_color=na(deltaVol) ? color.gray : deltaVol >= 0 ? color.lime : color.red)
+    table.cell(dash, 0, 3, "Stacked B / S", text_color=color.white)
+    table.cell(dash, 1, 3, str.tostring(maxBuyStack) + " / " + str.tostring(maxSellStack), text_color=color.white)
+    table.cell(dash, 0, 4, "POC", text_color=color.white)
+    table.cell(dash, 1, 4, na(pocPrice) ? "—" : str.tostring(pocPrice, format.mintick), text_color=color.yellow)

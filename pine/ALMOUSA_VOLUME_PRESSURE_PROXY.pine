@@ -1,0 +1,25 @@
+//@version=6
+indicator("ALMOUSA Volume Pressure Proxy (Not Footprint)", shorttitle="ALMOUSA Vol Proxy", overlay=false)
+
+// Fallback for plans/feeds without request.footprint().
+// This estimates pressure from candle close location and total bar volume only.
+// It is NOT bid/ask delta, not a footprint, and must not be described as such.
+
+int smoothLen = input.int(5, "Smoothing", minval=1, group="Proxy settings")
+bool showDaily = input.bool(true, "Show daily cumulative proxy", group="Proxy settings")
+float barRange = math.max(high - low, syminfo.mintick)
+float closeLocation = math.max(0.0, math.min(1.0, (close - low) / barRange))
+float estimatedBuy = volume * closeLocation
+float estimatedSell = volume * (1.0 - closeLocation)
+float pressureProxy = estimatedBuy - estimatedSell
+float smoothedProxy = ta.ema(pressureProxy, smoothLen)
+
+var float dailyProxy = 0.0
+if timeframe.change("D")
+    dailyProxy := 0.0
+dailyProxy += pressureProxy
+
+plot(pressureProxy, "Bar volume-pressure proxy", style=plot.style_columns, color=pressureProxy >= 0 ? color.new(color.lime, 20) : color.new(color.red, 20))
+plot(smoothedProxy, "Smoothed proxy", color=color.yellow, linewidth=2)
+plot(showDaily ? dailyProxy : na, "Daily cumulative proxy", color=color.aqua, linewidth=2)
+hline(0, "Zero", color=color.gray)

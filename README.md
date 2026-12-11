@@ -2,32 +2,34 @@
 
 مستودع بحث وتطوير لمكوّنات مؤشرات TradingView Pine Script v6، مع تركيز على الذهب XAUUSD والتحقق من ثبات الإشارات قبل إدخالها في مؤشر ALMOUSA.
 
-> **تنبيه:** الملفات الموجودة في references/ أكواد مرجعية من مطوريها الأصليين وليست من تأليف هذا المستودع. لكل ملف ترخيصه وإشعار حقوقه. وجود الكود هنا لا يعني أنه تم اعتماده أو اختباره على XAUUSD.
+> الملفات داخل references/ هي مصادر مرجعية خارجية مع حفظ تراخيصها. وملفات modules/ هي مكونات مستقلة للاختبار، وليست جزءاً من المؤشر الرئيسي حتى اجتياز اختبارات TradingView وBar Replay.
 
-## بنية المشروع
+## Reference sources
 
-| المسار | الغرض |
-|---|---|
-| references/pine/ | نسخ مرجعية من مصادر مفتوحة، محفوظة دون تعديل |
-| references/licenses/ | نصوص تراخيص المصادر المرجعية |
-| docs/UPSTREAM_AUDIT.md | مراجعة المصادر ونقاط القوة والمخاطر |
-| docs/ALMOUSA_INTEGRATION_SPEC.md | مواصفات دمج المكوّنات في ALMOUSA |
-| docs/VALIDATION_CHECKLIST.md | قائمة اختبارات إعادة الرسم والاعتمادية |
-| docs/ALMOUSA_v1_2_CODE_AUDIT.md | تدقيق النسخة السابقة وقرارات تعديل MTF |
+- ICT Sweep → MSS → FVG: references/pine/ICT_Sweep_MSS_FVG_Reference.pine
+- Quantum Algo SMC: references/pine/QuantumAlgo_SMC_Reference.pine
 
-## أهم المراجع المضافة
+## ALMOUSA documentation
 
-1. **ICT Sweep → MSS → FVG** — نموذج آلة حالات يفصل مراحل سحب السيولة، ثم كسر الهيكل بإغلاق، ثم تكوّن فجوة FVG. مناسب لدراسة تسلسل الإشارة، لكنه مبني على إطار الرسم الحالي وعلى عقود مؤشرات؛ يلزم تكييفه للذهب والفصل بين M15 وM1. يحتوي خياراً تجريبياً متعمداً لتسريب بيانات اليوم الحالي، ويجب إبقاؤه معطلاً وعدم استخدامه في أي اختبار أداء.
-2. **Smart Money Concepts Engine** — مرجع لمكوّنات BOS/CHoCH وEQH/EQL والسحب العكسي للسيولة وFVG inversion وOrder Blocks ولوحة المعلومات. لا يحتوي على محرك MTF؛ لذلك لا يُنقل بالكامل كما هو.
+- docs/UPSTREAM_AUDIT.md
+- docs/ALMOUSA_INTEGRATION_SPEC.md
+- docs/VALIDATION_CHECKLIST.md
+- docs/ALMOUSA_v1_2_CODE_AUDIT.md
+- docs/ORDER_FLOW_AND_MODULES.md
 
-## قرار الدمج المبدئي
+## Advanced modules
 
-لا ندمج المؤشرين كاملين في ALMOUSA. نعيد بناء المكوّنات المطلوبة فقط، مع إبقاء تسلسل ALMOUSA الأساسي:
+- pine/ALMOUSA_FOOTPRINT_ORDERFLOW.pine — requires TradingView Premium or Ultimate and footprint data.
+- pine/ALMOUSA_VOLUME_PRESSURE_PROXY.pine — OHLCV estimate only; not true bid/ask delta.
+- pine/ALMOUSA_ORDER_BLOCK_ENGINE.pine — M15 reference zones based on confirmed swing breaks.
+- pine/ALMOUSA_SESSION_LIQUIDITY.pine — completed Asia/London/New York session highs/lows.
+- research/almousa_research/ — footprint calculations from actual bid/ask rows, risk sizing, and conservative backtesting.
+- research/tests/test_research.py — local unit tests.
 
-H1 اتجاه عام (تأكيد شمعة مغلقة) → M15 سيولة وهيكل وMSS مغلق → M15 FVG صالح → M1 إعادة اختبار وتأكيد دخول.
+Run the research tests from the repository root:
 
-التفاصيل في [مواصفات الدمج](docs/ALMOUSA_INTEGRATION_SPEC.md)، والمراجعة الفنية في [تدقيق المصادر](docs/UPSTREAM_AUDIT.md).
+```bash
+PYTHONPATH=research python -m unittest discover -s research/tests -v
+```
 
-## الترخيص
-
-لم يُحدّد ترخيص شامل لأعمال هذا المستودع بعد. لا تفترض أن ملفات المشروع كلها مرخصة MIT. الملفات المرجعية المنسوخة تحتفظ بتراخيصها الأصلية في references/licenses/. يجب الاحتفاظ بإشعارات الحقوق والترخيص عند نسخها أو تعديلها أو توزيعها.
+These tools do not connect to MT5, place orders, or prove profitability. Confirm the exact broker XAUUSD tick size, tick value, lot step, commission and spread before using risk calculations.

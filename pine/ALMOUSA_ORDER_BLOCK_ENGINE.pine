@@ -1,0 +1,79 @@
+//@version=6
+indicator("ALMOUSA Order Block Reference Engine", shorttitle="ALMOUSA OB", overlay=true, max_boxes_count=100)
+
+// Intended to run on M15. This module marks a transparent, rule-based OB
+// candidate: last opposite-colour candle before a close-confirmed swing break.
+// A box is invalidated only after a close beyond its far edge.
+
+int swingLen = input.int(3, "Confirmed swing strength", minval=2, maxval=10, group="Order Block rules")
+int searchBars = input.int(12, "Search last opposite candle (bars)", minval=1, maxval=50, group="Order Block rules")
+int keepZones = input.int(12, "Maximum active zones", minval=1, maxval=40, group="Order Block rules")
+bool showBull = input.bool(true, "Show bullish OB", group="Display")
+bool showBear = input.bool(true, "Show bearish OB", group="Display")
+
+if barstate.isfirst and timeframe.in_seconds() != 900
+    runtime.error("Run this reference module on the 15-minute chart (M15).")
+
+var float lastSwingHigh = na
+var float lastSwingLow = na
+var bool swingHighBroken = false
+var bool swingLowBroken = false
+var array<box> activeBoxes = array.new_box()
+var array<int> activeDirs = array.new_int() // +1 bullish, -1 bearish
+
+float newSwingHigh = ta.pivothigh(high, swingLen, swingLen)
+float newSwingLow = ta.pivotlow(low, swingLen, swingLen)
+if barstate.isconfirmed
+    if not na(newSwingHigh)
+        lastSwingHigh := newSwingHigh
+        swingHighBroken := false
+    if not na(newSwingLow)
+        lastSwingLow := newSwingLow
+        swingLowBroken := false
+
+f_addZone(bool bullish, int offset) =>
+    color zoneColor = bullish ? color.lime : color.red
+    box zone = box.new(left=bar_index - offset, top=high[offset], right=bar_index, bottom=low[offset], extend=extend.right, border_color=color.new(zoneColor, 10), bgcolor=color.new(zoneColor, 88), text=bullish ? "M15 Bull OB" : "M15 Bear OB", text_color=color.new(zoneColor, 5), text_size=size.tiny)
+    array.push(activeBoxes, zone)
+    array.push(activeDirs, bullish ? 1 : -1)
+    while array.size(activeBoxes) > keepZones
+        box old = array.shift(activeBoxes)
+        array.shift(activeDirs)
+        box.delete(old)
+
+if barstate.isconfirmed
+    if not na(lastSwingHigh) and not swingHighBroken and close > lastSwingHigh
+        swingHighBroken := true
+        if showBull
+            int offset = na
+            for n = 1 to math.min(searchBars, bar_index)
+                if close[n] < open[n]
+                    offset := n
+                    break
+            if not na(offset)
+                f_addZone(true, offset)
+    if not na(lastSwingLow) and not swingLowBroken and close < lastSwingLow
+        swingLowBroken := true
+        if showBear
+            int offset = na
+            for n = 1 to math.min(searchBars, bar_index)
+                if close[n] > open[n]
+                    offset := n
+                    break
+            if not na(offset)
+                f_addZone(false, offset)
+
+// Remove an active zone only when a bar closes beyond its far boundary.
+if barstate.isconfirmed and array.size(activeBoxes) > 0
+    for i = array.size(activeBoxes) - 1 to 0
+        box zone = array.get(activeBoxes, i)
+        int direction = array.get(activeDirs, i)
+        bool invalidated = direction == 1 ? close < box.get_bottom(zone) : close > box.get_top(zone)
+        if invalidated
+            box.set_extend(zone, extend.none)
+            box.set_right(zone, bar_index)
+            box.set_bgcolor(zone, color.new(color.gray, 94))
+            box.set_border_color(zone, color.new(color.gray, 65))
+            box.set_border_style(zone, line.style_dashed)
+            array.remove(activeBoxes, i)
+            array.remove(activeDirs, i)

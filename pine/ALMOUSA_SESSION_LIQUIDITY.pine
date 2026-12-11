@@ -1,0 +1,105 @@
+//@version=6
+indicator("ALMOUSA Session Liquidity Levels", shorttitle="ALMOUSA Sessions", overlay=true, max_lines_count=300, max_labels_count=300)
+
+// Completed-session highs/lows become liquidity levels and freeze on first touch.
+// Session clocks use each market's IANA timezone to handle daylight-saving shifts.
+
+string G_ASIA = "Asia session"
+bool useAsia = input.bool(true, "Track Asia", group=G_ASIA)
+string asiaSession = input.session("0900-1500", "Session hours", group=G_ASIA)
+string asiaTz = input.string("Asia/Tokyo", "Timezone", group=G_ASIA)
+string G_LON = "London session"
+bool useLondon = input.bool(true, "Track London", group=G_LON)
+string londonSession = input.session("0800-1630", "Session hours", group=G_LON)
+string londonTz = input.string("Europe/London", "Timezone", group=G_LON)
+string G_NY = "New York session"
+bool useNewYork = input.bool(true, "Track New York", group=G_NY)
+string nySession = input.session("0930-1600", "Session hours", group=G_NY)
+string nyTz = input.string("America/New_York", "Timezone", group=G_NY)
+int maxActiveLevels = input.int(60, "Maximum active levels", minval=6, maxval=250)
+bool showTags = input.bool(true, "Show level labels")
+
+var array<line> activeLines = array.new_line()
+var array<label> activeLabels = array.new_label()
+var array<float> activePrices = array.new_float()
+var array<int> activeKinds = array.new_int() // +1 session high, -1 session low
+
+f_addLevel(float price, bool isHigh, string sessionName, color levelColor) =>
+    line levelLine = line.new(bar_index, price, bar_index + 1, price, extend=extend.right, color=levelColor, width=1, style=line.style_dashed)
+    label levelLabel = na
+    if showTags
+        levelLabel := label.new(bar_index, price, sessionName + (isHigh ? " H" : " L"), style=isHigh ? label.style_label_down : label.style_label_up, color=color.new(levelColor, 78), textcolor=levelColor, size=size.tiny)
+    array.push(activeLines, levelLine)
+    array.push(activeLabels, levelLabel)
+    array.push(activePrices, price)
+    array.push(activeKinds, isHigh ? 1 : -1)
+    while array.size(activeLines) > maxActiveLevels
+        line oldLine = array.shift(activeLines)
+        label oldLabel = array.shift(activeLabels)
+        array.shift(activePrices)
+        array.shift(activeKinds)
+        line.delete(oldLine)
+        if not na(oldLabel)
+            label.delete(oldLabel)
+
+bool asiaIn = useAsia and not na(time(timeframe.period, asiaSession, asiaTz))
+bool londonIn = useLondon and not na(time(timeframe.period, londonSession, londonTz))
+bool nyIn = useNewYork and not na(time(timeframe.period, nySession, nyTz))
+
+var float asiaHigh = na
+var float asiaLow = na
+var float londonHigh = na
+var float londonLow = na
+var float nyHigh = na
+var float nyLow = na
+
+if asiaIn and not asiaIn[1]
+    asiaHigh := high
+    asiaLow := low
+else if asiaIn
+    asiaHigh := math.max(nz(asiaHigh, high), high)
+    asiaLow := math.min(nz(asiaLow, low), low)
+if barstate.isconfirmed and not asiaIn and asiaIn[1] and useAsia
+    f_addLevel(asiaHigh, true, "ASIA", color.aqua)
+    f_addLevel(asiaLow, false, "ASIA", color.aqua)
+
+if londonIn and not londonIn[1]
+    londonHigh := high
+    londonLow := low
+else if londonIn
+    londonHigh := math.max(nz(londonHigh, high), high)
+    londonLow := math.min(nz(londonLow, low), low)
+if barstate.isconfirmed and not londonIn and londonIn[1] and useLondon
+    f_addLevel(londonHigh, true, "LONDON", color.orange)
+    f_addLevel(londonLow, false, "LONDON", color.orange)
+
+if nyIn and not nyIn[1]
+    nyHigh := high
+    nyLow := low
+else if nyIn
+    nyHigh := math.max(nz(nyHigh, high), high)
+    nyLow := math.min(nz(nyLow, low), low)
+if barstate.isconfirmed and not nyIn and nyIn[1] and useNewYork
+    f_addLevel(nyHigh, true, "NEW YORK", color.fuchsia)
+    f_addLevel(nyLow, false, "NEW YORK", color.fuchsia)
+
+// A liquidity level is consumed at first touch, then its line stops extending.
+if barstate.isconfirmed and array.size(activeLines) > 0
+    for i = array.size(activeLines) - 1 to 0
+        float levelPrice = array.get(activePrices, i)
+        int levelKind = array.get(activeKinds, i)
+        bool touched = levelKind == 1 ? high >= levelPrice : low <= levelPrice
+        if touched
+            line levelLine = array.get(activeLines, i)
+            label levelLabel = array.get(activeLabels, i)
+            line.set_extend(levelLine, extend.none)
+            line.set_x2(levelLine, bar_index)
+            line.set_style(levelLine, line.style_dotted)
+            line.set_color(levelLine, color.new(color.gray, 45))
+            if not na(levelLabel)
+                label.set_text(levelLabel, label.get_text(levelLabel) + " swept/touched")
+                label.set_textcolor(levelLabel, color.gray)
+            array.remove(activeLines, i)
+            array.remove(activeLabels, i)
+            array.remove(activePrices, i)
+            array.remove(activeKinds, i)
